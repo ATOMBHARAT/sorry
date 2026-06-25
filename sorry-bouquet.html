@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>I'm Sorry</title>
+  <link href="https://fonts.googleapis.com/css2?family=Tangerine:wght@700&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; background: #060D07; overflow: hidden; }
+    canvas { display: block; position: fixed; top: 0; left: 0; }
+  </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+  const canvas = document.getElementById('c');
+  const ctx    = canvas.getContext('2d');
+  let W, H;
+
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width  = W * dpr;
+    canvas.height = H * dpr;
+    canvas.style.width  = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  /* ── helpers ───────────────────────────────────────────── */
+  const START = performance.now();
+  const CYCLE = 23000; // ms per loop
+
+  function eio(t){ return t < .5 ? 2*t*t : -1+(4-2*t)*t; }
+  function pr(s,e,t){ if(t<=s)return 0; if(t>=e)return 1; return eio((t-s)/(e-s)); }
+  function bz(t,a,b,c){ const u=1-t; return u*u*a+2*u*t*b+t*t*c; }
+  function stemAt(s,t){ return { x:bz(t,s.x0,s.x1,s.x2), y:bz(t,s.y0,s.y1,s.y2) }; }
+
+  function strokeBez(x0,y0,x1,y1,x2,y2, end_t, lw, color){
+    if(end_t<=0) return;
+    ctx.beginPath(); ctx.moveTo(x0,y0);
+    for(let i=1;i<=40;i++){ const t=(i/40)*end_t; ctx.lineTo(bz(t,x0,x1,x2),bz(t,y0,y1,y2)); }
+    ctx.lineWidth=lw; ctx.lineCap='round'; ctx.lineJoin='round'; ctx.strokeStyle=color; ctx.stroke();
+  }
+
+  /* ── leaf ──────────────────────────────────────────────── */
+  function drawLeaf(cx,cy,sz,ang,p){
+    if(p<=0) return;
+    ctx.save(); ctx.translate(cx,cy); ctx.rotate(ang);
+    ctx.scale(Math.min(1,p*1.8),1);
+    ctx.beginPath();
+    ctx.moveTo(0,0);
+    ctx.bezierCurveTo(-sz*.38,-sz*.30,-sz*.46,-sz*.72,0,-sz);
+    ctx.bezierCurveTo( sz*.46,-sz*.72, sz*.38,-sz*.30,0,0);
+    const g=ctx.createLinearGradient(0,-sz,0,0);
+    g.addColorStop(0,'#4A8E55'); g.addColorStop(1,'#285835');
+    ctx.fillStyle=g; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(0,-sz*.08); ctx.lineTo(0,-sz*.86);
+    ctx.strokeStyle='rgba(120,200,120,.28)'; ctx.lineWidth=0.7; ctx.stroke();
+    ctx.restore();
+  }
+
+  /* ── single petal ──────────────────────────────────────── */
+  function drawPetal(cx,cy,len,ang,p){
+    if(p<=0) return;
+    ctx.save(); ctx.translate(cx,cy); ctx.rotate(ang);
+    const w=len*.26*p;
+    ctx.beginPath();
+    ctx.moveTo(0,0);
+    ctx.bezierCurveTo(-w*.50,-len*.16,-w,      -len*.44,-w*.80,-len*.72);
+    ctx.bezierCurveTo(-w*.58,-len*.89,-w*.20,  -len*.97,    0, -len);
+    ctx.bezierCurveTo( w*.20,-len*.97, w*.58,  -len*.89, w*.80,-len*.72);
+    ctx.bezierCurveTo( w,    -len*.44, w*.50,  -len*.16,    0,    0);
+    ctx.closePath();
+    const g=ctx.createLinearGradient(0,0,0,-len);
+    g.addColorStop(0,  'rgba(255,216,180,.95)');
+    g.addColorStop(.22,'rgba(255,248,238,.97)');
+    g.addColorStop(1,  'rgba(255,254,250,1)');
+    ctx.fillStyle=g; ctx.fill();
+    // vein
+    ctx.beginPath(); ctx.moveTo(0,-len*.08); ctx.quadraticCurveTo(.5,-len*.5,0,-len*.9);
+    ctx.strokeStyle='rgba(210,175,155,.42)'; ctx.lineWidth=.7; ctx.stroke();
+    ctx.restore();
+  }
+
+  /* ── crimson spots near base ───────────────────────────── */
+  function drawSpots(cx,cy,len,ang,p){
+    if(p<.55) return;
+    const a=Math.min(1,(p-.55)/.45)*.65;
+    ctx.save(); ctx.translate(cx,cy); ctx.rotate(ang); ctx.globalAlpha=a;
+    const w=len*.15;
+    const sd=[[-w*.18,-len*.15,2.2],[w*.22,-len*.22,1.9],[-w*.06,-len*.32,1.7],
+              [w*.14, -len*.12,1.5],[-w*.30,-len*.27,1.3],[w*.04, -len*.38,1.1],[-w*.20,-len*.43,.9]];
+    ctx.fillStyle='#B83A3A';
+    for(const[sx,sy,sr] of sd){ ctx.beginPath(); ctx.arc(sx,sy,sr,0,Math.PI*2); ctx.fill(); }
+    ctx.globalAlpha=1; ctx.restore();
+  }
+
+  /* ── stamen ────────────────────────────────────────────── */
+  function drawStamen(cx,cy,ang,len,p){
+    if(p<=0) return;
+    ctx.save(); ctx.translate(cx,cy); ctx.rotate(ang);
+    const l=len*p;
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.quadraticCurveTo(2.5,-l*.55,2,-l);
+    ctx.strokeStyle='rgba(225,210,168,.78)'; ctx.lineWidth=1.15; ctx.stroke();
+    ctx.save(); ctx.translate(2,-l); ctx.rotate(.38);
+    ctx.beginPath(); ctx.ellipse(0,0,4,2.6,0,0,Math.PI*2);
+    const ag=ctx.createRadialGradient(0,0,.5,0,0,4);
+    ag.addColorStop(0,'#E05828'); ag.addColorStop(1,'#8A2810');
+    ctx.fillStyle=ag; ctx.fill();
+    ctx.restore(); ctx.restore();
+  }
+
+  /* ── full lily ─────────────────────────────────────────── */
+  function drawLily(cx,cy,sz,p){
+    if(p<=0) return;
+    // soft glow
+    if(p>.12){
+      const ga=Math.min(.10,(p-.12)/.88*.10);
+      const gr=ctx.createRadialGradient(cx,cy,sz*.1,cx,cy,sz*2.2);
+      gr.addColorStop(0,`rgba(255,248,228,${ga})`); gr.addColorStop(1,'rgba(0,0,0,0)');
+      ctx.fillStyle=gr; ctx.beginPath(); ctx.arc(cx,cy,sz*2.2,0,Math.PI*2); ctx.fill();
+    }
+    const petalP=Math.min(1,p/.65), N=6;
+    // back petals (even indices)
+    for(let i=0;i<N;i+=2){
+      const a=(i/N)*Math.PI*2-Math.PI/2;
+      const dp=Math.max(0,Math.min(1,petalP*1.18-i*.03));
+      drawPetal(cx,cy,sz,a,dp); drawSpots(cx,cy,sz,a,dp);
+    }
+    // front petals (odd indices)
+    for(let i=1;i<N;i+=2){
+      const a=(i/N)*Math.PI*2-Math.PI/2;
+      const dp=Math.max(0,Math.min(1,petalP*1.18-i*.025));
+      drawPetal(cx,cy,sz,a,dp); drawSpots(cx,cy,sz,a,dp);
+    }
+    // stamens
+    if(p>.42){ const sp=Math.min(1,(p-.42)/.58); for(let i=0;i<6;i++) drawStamen(cx,cy,(i/6)*Math.PI*2+Math.PI/11,sz*.53,sp); }
+    // pistil
+    if(p>.55){
+      const ca=Math.min(1,(p-.55)/.45);
+      const cg=ctx.createRadialGradient(cx,cy-2,0,cx,cy,sz*.09);
+      cg.addColorStop(0,`rgba(110,155,78,${ca})`); cg.addColorStop(1,`rgba(60,100,48,${ca})`);
+      ctx.beginPath(); ctx.arc(cx,cy,sz*.07,0,Math.PI*2); ctx.fillStyle=cg; ctx.fill();
+    }
+  }
+
+  /* ── ribbon bow ────────────────────────────────────────── */
+  function drawRibbon(cx,cy,p){
+    if(p<=0) return;
+    const sc=Math.max(.55,Math.min(1.3,H/600));
+    const lw=28*sc, lh=14*sc, tail=H*.095, kr=9*sc, sw=8*sc, td=6*sc;
+    ctx.save(); ctx.globalAlpha=p;
+
+    // tails
+    ctx.lineCap='round'; ctx.lineWidth=sw; ctx.strokeStyle='#8B2252';
+    ctx.beginPath(); ctx.moveTo(cx-td,cy);
+    ctx.bezierCurveTo(cx-td-18,cy+tail*.3,cx-td-26,cy+tail*.65,cx-td-10,cy+tail);
+    ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx+td,cy);
+    ctx.bezierCurveTo(cx+td+18,cy+tail*.3,cx+td+26,cy+tail*.65,cx+td+10,cy+tail);
+    ctx.stroke();
+
+    // left loop
+    ctx.save(); ctx.translate(cx-lw*.95,cy-lh*.5); ctx.rotate(-.34);
+    ctx.beginPath(); ctx.ellipse(0,0,lw*.9,lh,0,0,Math.PI*2);
+    ctx.fillStyle='#AC2862'; ctx.fill(); ctx.strokeStyle='#7A1840'; ctx.lineWidth=1; ctx.stroke();
+    ctx.restore();
+
+    // right loop
+    ctx.save(); ctx.translate(cx+lw*.95,cy-lh*.5); ctx.rotate(.34);
+    ctx.beginPath(); ctx.ellipse(0,0,lw*.9,lh,0,0,Math.PI*2);
+    ctx.fillStyle='#AC2862'; ctx.fill(); ctx.strokeStyle='#7A1840'; ctx.lineWidth=1; ctx.stroke();
+    ctx.restore();
+
+    // knot
+    ctx.beginPath(); ctx.arc(cx,cy,kr,0,Math.PI*2);
+    ctx.fillStyle='#851E4A'; ctx.fill(); ctx.strokeStyle='#5E1030'; ctx.lineWidth=1; ctx.stroke();
+
+    ctx.globalAlpha=1; ctx.restore();
+  }
+
+  /* ── "I'm Sorry" text ──────────────────────────────────── */
+  function drawText(p, elapsed){
+    if(p<=0) return;
+    const sway=Math.sin(elapsed*.00065)*2.5;
+    const pulse=.85+.15*Math.sin(elapsed*.0012);
+    ctx.save();
+    ctx.globalAlpha=p*pulse;
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.shadowColor='rgba(255,235,190,.85)'; ctx.shadowBlur=32;
+    ctx.font=`italic ${Math.round(H*.115)}px 'Tangerine','Palatino Linotype',Palatino,serif`;
+    ctx.fillStyle='#F6EAD4';
+    ctx.fillText("I'm Sorry", W/2+sway, H*.92);
+    ctx.shadowBlur=0;
+    ctx.globalAlpha=p*.50;
+    ctx.font=`${Math.round(H*.024)}px Georgia,serif`;
+    ctx.fillStyle='rgba(240,215,180,1)';
+    ctx.fillText('♡', W/2+sway, H*.963);
+    ctx.restore();
+  }
+
+  /* ── pollen particles ──────────────────────────────────── */
+  const pollen=[];
+  function maybeSpawn(fx,fy,chance){
+    if(pollen.length<35 && Math.random()<chance){
+      pollen.push({
+        x:fx+(Math.random()-.5)*38, y:fy+(Math.random()-.5)*22,
+        vx:(Math.random()-.5)*.45, vy:-(Math.random()*.28+.07),
+        life:1, decay:.0038+Math.random()*.003,
+        r:.55+Math.random()*1.9,
+        c:Math.random()<.65?'#D4A843':'#ECE080',
+      });
+    }
+  }
+  function tickPollen(){
+    for(let i=pollen.length-1;i>=0;i--){
+      const p=pollen[i]; p.x+=p.vx; p.y+=p.vy; p.life-=p.decay;
+      if(p.life<=0) pollen.splice(i,1);
+    }
+  }
+  function drawPollen(){
+    for(const p of pollen){
+      ctx.save(); ctx.globalAlpha=p.life*.6;
+      ctx.fillStyle=p.c; ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,Math.PI*2); ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  /* ── background ────────────────────────────────────────── */
+  function drawBg(){
+    const bg=ctx.createRadialGradient(W/2,H*.42,0,W/2,H*.5,Math.max(W,H)*.9);
+    bg.addColorStop(0,'#1A2E1C'); bg.addColorStop(.55,'#0D1A0F'); bg.addColorStop(1,'#060D07');
+    ctx.fillStyle=bg; ctx.fillRect(0,0,W,H);
+  }
+
+  /* ── main loop ─────────────────────────────────────────── */
+  function animate(){
+    requestAnimationFrame(animate);
+    const elapsed=performance.now()-START;
+    const t=(elapsed%CYCLE)/1000; // 0 → 23 s
+
+    ctx.clearRect(0,0,W,H);
+    drawBg();
+
+    const cx=W/2, base=H*.875;
+    const sc=Math.max(.6,Math.min(1.5,Math.min(W,H)/680));
+    const ss=v=>v*sc;
+
+    // stems (responsive)
+    const stems=[
+      { x0:cx-ss(22),y0:base, x1:cx-ss(64),y1:H*.60, x2:cx-ss(50),y2:H*.33 },  // left
+      { x0:cx+ss(22),y0:base, x1:cx+ss(64),y1:H*.62, x2:cx+ss(50),y2:H*.36 },  // right
+      { x0:cx,       y0:base, x1:cx+ss(10),y1:H*.51, x2:cx,       y2:H*.21 },  // center (tallest)
+    ];
+
+    // ── timing (seconds) ──────────────────────────────────
+    // stem 1 grows: 0.4 → 2.8s   leaf 1: 1.8 → 2.8   lily 1 blooms: 2.8 → 5.3
+    const s1=pr(.4, 2.8,t), l1=pr(1.8,2.8,t), b1=pr(2.8,5.3,t);
+    // stem 2 grows: 1.8 → 4.4s   leaf 2: 3.4 → 4.4   lily 2 blooms: 4.4 → 7.0
+    const s2=pr(1.8,4.4,t), l2=pr(3.4,4.4,t), b2=pr(4.4,7.0,t);
+    // stem 3 grows: 4.2 → 7.5s   leaf 3: 6.2 → 7.5   lily 3 blooms: 7.5 → 10.2
+    const s3=pr(4.2,7.5,t), l3=pr(6.2,7.5,t), b3=pr(7.5,10.2,t);
+    // ribbon: 11 → 12.5s,  text: 12.8 → 15s
+    const rp=pr(11.0,12.5,t), tp=pr(12.8,15.0,t);
+
+    // ── draw stems ────────────────────────────────────────
+    strokeBez(stems[0].x0,stems[0].y0,stems[0].x1,stems[0].y1,stems[0].x2,stems[0].y2, s1, ss(5.0),'#3D7845');
+    strokeBez(stems[1].x0,stems[1].y0,stems[1].x1,stems[1].y1,stems[1].x2,stems[1].y2, s2, ss(5.0),'#3D7845');
+    strokeBez(stems[2].x0,stems[2].y0,stems[2].x1,stems[2].y1,stems[2].x2,stems[2].y2, s3, ss(5.8),'#428A50');
+
+    // ── leaves ────────────────────────────────────────────
+    if(l1>0){ const p=stemAt(stems[0],.43); drawLeaf(p.x,p.y,ss(27), 2.05,l1); }
+    if(l2>0){ const p=stemAt(stems[1],.41); drawLeaf(p.x,p.y,ss(25),-1.80,l2); }
+    if(l3>0){
+      const p=stemAt(stems[2],.44); drawLeaf(p.x,p.y,ss(30), 1.25,l3);
+      const q=stemAt(stems[2],.66); drawLeaf(q.x,q.y,ss(22),-1.55,l3*.88);
+    }
+
+    // ── lily flowers ──────────────────────────────────────
+    const f1=stemAt(stems[0],1), f2=stemAt(stems[1],1), f3=stemAt(stems[2],1);
+    if(b1>0) drawLily(f1.x,f1.y,ss(52),b1);
+    if(b2>0) drawLily(f2.x,f2.y,ss(49),b2);
+    if(b3>0) drawLily(f3.x,f3.y,ss(60),b3);
+
+    // ── pollen ────────────────────────────────────────────
+    if(b1>.45) maybeSpawn(f1.x,f1.y,.07);
+    if(b2>.45) maybeSpawn(f2.x,f2.y,.07);
+    if(b3>.45) maybeSpawn(f3.x,f3.y,.09);
+    tickPollen(); drawPollen();
+
+    // ── ribbon ────────────────────────────────────────────
+    drawRibbon(W/2, H*.765, rp);
+
+    // ── text ──────────────────────────────────────────────
+    drawText(tp, elapsed);
+
+    // ── fade in / fade out overlay ────────────────────────
+    const fadeIn  = pr(0,.75,t);
+    const fadeOut = 1-pr(20.5,22.5,t);
+    const oa = Math.min(fadeIn,fadeOut);
+    if(oa<1){
+      ctx.fillStyle=`rgba(6,13,7,${1-oa})`;
+      ctx.fillRect(0,0,W,H);
+    }
+  }
+
+  animate();
+</script>
+</body>
+</html>
